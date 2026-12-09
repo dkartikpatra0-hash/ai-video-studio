@@ -6,8 +6,44 @@ export default {
     if (request.method === "OPTIONS") return new Response(null,{status:origin===allowed?204:403,headers});
     if (origin && origin !== allowed) return new Response("Origin not allowed",{status:403,headers});
     const url = new URL(request.url);
+    if (url.pathname === "/voice/clone" && request.method === "POST") {
+      try {
+        if (!env.ELEVENLABS_API_KEY) return Response.json({error:"Voice cloning is not configured yet. Add ELEVENLABS_API_KEY as a Cloudflare Worker secret."},{status:503,headers});
+        const form = await request.formData();
+        const audio = form.get("audio");
+        if (!audio || typeof audio.arrayBuffer !== "function") return Response.json({error:"अपनी voice sample audio file चुनें।"},{status:400,headers});
+        if (audio.size > 20 * 1024 * 1024) return Response.json({error:"Audio file 20 MB से छोटी रखें।"},{status:413,headers});
+        if (form.get("consent") !== "true") return Response.json({error:"Voice clone बनाने के लिए अपनी आवाज़ होने और अनुमति की पुष्टि जरूरी है।"},{status:400,headers});
+        const upstream = new FormData();
+        upstream.append("name", String(form.get("name") || "DK Studio Voice").slice(0,80));
+        upstream.append("files", audio, audio.name || "voice-sample.mp3");
+        const response = await fetch("https://api.elevenlabs.io/v1/voices/add", {method:"POST",headers:{"xi-api-key":env.ELEVENLABS_API_KEY},body:upstream});
+        const data = await response.json().catch(()=>({}));
+        if (!response.ok) return Response.json({error:data.detail?.message || data.detail || data.message || "ElevenLabs voice cloning request failed."},{status:response.status,headers});
+        return Response.json({voice_id:data.voice_id,name:data.name || "DK Studio Voice"},{headers});
+      } catch(error) { return Response.json({error:"Voice cloning failed: "+String(error.message||error)},{status:500,headers}); }
+    }
+    if (url.pathname === "/voice/tts" && request.method === "POST") {
+      try {
+        if (!env.ELEVENLABS_API_KEY) return Response.json({error:"Add ELEVENLABS_API_KEY as a Cloudflare Worker secret."},{status:503,headers});
+        const body = await request.json();
+        const voiceId = String(body.voice_id || "").slice(0,100);
+        const speech = String(body.text || "").slice(0,10000);
+        if (!voiceId || !speech.trim()) return Response.json({error:"Voice ID और script text जरूरी हैं।"},{status:400,headers});
+        const response = await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId), {
+          method:"POST", headers:{"xi-api-key":env.ELEVENLABS_API_KEY,"Content-Type":"application/json","Accept":"audio/mpeg"},
+          body:JSON.stringify({text:speech,model_id:"eleven_multilingual_v2",voice_settings:{stability:0.55,similarity_boost:0.8}})
+        });
+        if (!response.ok) {
+          const detail = await response.text();
+          return Response.json({error:"ElevenLabs TTS failed: "+detail.slice(0,700)},{status:response.status,headers});
+        }
+        const audioHeaders = {...headers,"Content-Type":"audio/mpeg","Cache-Control":"no-store"};
+        return new Response(response.body,{status:200,headers:audioHeaders});
+      } catch(error) { return Response.json({error:"Voice generation failed: "+String(error.message||error)},{status:500,headers}); }
+    }
     if (url.pathname !== "/chat" || request.method !== "POST") return new Response("Not found",{status:404,headers});
-    if (!env.AI) return Response.json({error:"Cloudflare Workers AI binding named AI is not configured."},{status:503,headers});
+    if (!env.AI && !env.ANTHROPIC_API_KEY) return Response.json({error:"No AI provider configured."},{status:503,headers});
     try {
       const body=await request.json();
       const modes={
@@ -23,8 +59,17 @@ export default {
       const messages=[{role:"system",content:systemText}];
       if(Array.isArray(body.history)) for(const item of body.history.slice(-8)) if(item&&(item.role==="user"||item.role==="assistant")) messages.push({role:item.role,content:String(item.content||"").slice(0,2500)});
       if(body.message) messages.push({role:"user",content:String(body.message).slice(0,6000)});
-      const result=await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast",{messages,max_tokens:mode==="script"?1400:mode==="storyboard"?1500:mode==="character"?1100:mode==="research"?1100:450,temperature:0.55});
-      const reply=typeof result==="string"?result:(result.response||result.output_text||"");
+      let reply="";
+      if (env.ANTHROPIC_API_KEY) {
+        const anthropicMessages=messages.filter(m=>m.role!=="system").map(m=>({role:m.role,content:m.content}));
+        const response=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"content-type":"application/json","x-api-key":env.ANTHROPIC_API_KEY,"anthropic-version":"2023-06-01"},body:JSON.stringify({model:"claude-sonnet-5-5",max_tokens:mode==="script"?1400:mode==="storyboard"?1500:mode==="character"?1100:mode==="research"?1100:450,system:systemText,messages:anthropicMessages})});
+        const data=await response.json();
+        if(!response.ok) return Response.json({error:"Claude API error: "+(data.error?.message||response.statusText)},{status:response.status,headers});
+        reply=(data.content||[]).filter(x=>x.type==="text").map(x=>x.text).join("\\n");
+      } else if (env.AI) {
+        const result=await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast",{messages,max_tokens:mode==="script"?1400:mode==="storyboard"?1500:mode==="character"?1100:mode==="research"?1100:450,temperature:0.55});
+        reply=typeof result==="string"?result:(result.response||result.output_text||"");
+      }
       if(!reply) return Response.json({error:"AI returned an empty response."},{status:502,headers});
       return Response.json({reply},{headers});
     } catch(error) {return Response.json({error:"AI request failed: "+String(error.message||error)},{status:500,headers});}
