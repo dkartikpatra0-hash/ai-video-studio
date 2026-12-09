@@ -1,7 +1,8 @@
 export default {
   async fetch(request, env) {
     const requestOrigin = request.headers.get("Origin") || "";
-    const allowedOrigin = "https://dkartikpatra0-hash.github.io";\n    const origin = requestOrigin === allowedOrigin ? requestOrigin : allowedOrigin;
+    const allowedOrigin = "https://dkartikpatra0-hash.github.io";
+    const origin = requestOrigin === allowedOrigin ? requestOrigin : allowedOrigin;
     const headers = {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "POST, OPTIONS",
