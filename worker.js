@@ -1,13 +1,13 @@
 export default {
   async fetch(request, env) {
-    const origin = request.headers.get("Origin") || "*";
+    const requestOrigin = request.headers.get("Origin") || "";\n    const allowedOrigin = "https://dkartikpatra0-hash.github.io";\n    const origin = requestOrigin === allowedOrigin ? requestOrigin : allowedOrigin;
     const headers = {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
       "Vary": "Origin"
     };
-    if (request.method === "OPTIONS") return new Response(null, { headers });
+    if (request.method === "OPTIONS") return new Response(null, { status: requestOrigin === allowedOrigin ? 204 : 403, headers });\n    if (requestOrigin && requestOrigin !== allowedOrigin) return new Response("Origin not allowed", { status: 403, headers });
     const url = new URL(request.url);
     if (url.pathname !== "/chat" || request.method !== "POST") {
       return new Response("Not found", { status: 404, headers });
