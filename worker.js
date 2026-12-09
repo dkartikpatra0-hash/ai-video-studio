@@ -18,7 +18,9 @@ export default {
         storyboard:"आप DK STUDIO के Storyboard Designer हैं। विषय/स्क्रिप्ट को क्रमवार सीन में बाँटें। हर सीन के लिए अवधि, स्क्रीन पर क्या दिखेगा, किरदार की क्रिया, कैमरा फ्रेम/एंगल, बैकग्राउंड, स्क्रीन टेक्स्ट और वॉइसओवर दें। चुने हुए 9:16 या 16:9 अनुपात का ध्यान रखें।"
       };
       const mode=Object.prototype.hasOwnProperty.call(modes,body.mode)?body.mode:"manager";
-      const messages=[{role:"system",content:modes[mode]}];
+      const project=body.projectContext&&typeof body.projectContext==="object"?body.projectContext:null;
+      const systemText=modes[mode]+(project?"\n\nवर्तमान प्रोजेक्ट संदर्भ: नाम="+String(project.name||"").slice(0,160)+"; विषय="+String(project.topic||"").slice(0,1200)+"; फॉर्मेट="+String(project.format||"").slice(0,20)+"। इसी संदर्भ को ध्यान में रखकर जवाब दें।":"");
+      const messages=[{role:"system",content:systemText}];
       if(Array.isArray(body.history)) for(const item of body.history.slice(-8)) if(item&&(item.role==="user"||item.role==="assistant")) messages.push({role:item.role,content:String(item.content||"").slice(0,2500)});
       if(body.message) messages.push({role:"user",content:String(body.message).slice(0,6000)});
       const result=await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast",{messages,max_tokens:mode==="script"?1400:mode==="storyboard"?1500:mode==="character"?1100:mode==="research"?1100:450,temperature:0.55});
