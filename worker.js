@@ -16,7 +16,7 @@ export default {
         if (form.get("consent") !== "true") return Response.json({error:"Voice clone बनाने के लिए अपनी आवाज़ होने और अनुमति की पुष्टि जरूरी है।"},{status:400,headers});
         const upstream = new FormData();
         upstream.append("name", String(form.get("name") || "DK Studio Voice").slice(0,80));
-        upstream.append("files", audio, audio.name || "voice-sample.mp3");
+        upstream.append("files[]", audio, audio.name || "voice-sample.mp3");
         const response = await fetch("https://api.elevenlabs.io/v1/voices/add", {method:"POST",headers:{"xi-api-key":env.ELEVENLABS_API_KEY},body:upstream});
         const data = await response.json().catch(()=>({}));
         if (!response.ok) return Response.json({error:data.detail?.message || data.detail || data.message || "ElevenLabs voice cloning request failed."},{status:response.status,headers});
@@ -62,7 +62,7 @@ export default {
       let reply="";
       if (env.ANTHROPIC_API_KEY) {
         const anthropicMessages=messages.filter(m=>m.role!=="system").map(m=>({role:m.role,content:m.content}));
-        const response=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"content-type":"application/json","x-api-key":env.ANTHROPIC_API_KEY,"anthropic-version":"2023-06-01"},body:JSON.stringify({model:"claude-sonnet-5-5",max_tokens:mode==="script"?1400:mode==="storyboard"?1500:mode==="character"?1100:mode==="research"?1100:450,system:systemText,messages:anthropicMessages})});
+        const response=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"content-type":"application/json","x-api-key":env.ANTHROPIC_API_KEY,"anthropic-version":"2026-10-21"},body:JSON.stringify({model:"claude-sonnet-5-5",max_tokens:mode==="script"?1400:mode==="storyboard"?1500:mode==="character"?1100:mode==="research"?1100:450,system:systemText,messages:anthropicMessages})});
         const data=await response.json();
         if(!response.ok) return Response.json({error:"Claude API error: "+(data.error?.message||response.statusText)},{status:response.status,headers});
         reply=(data.content||[]).filter(x=>x.type==="text").map(x=>x.text).join("\\n");
