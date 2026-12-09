@@ -6,6 +6,24 @@ export default {
     if (request.method === "OPTIONS") return new Response(null,{status:origin===allowed?204:403,headers});
     if (origin && origin !== allowed) return new Response("Origin not allowed",{status:403,headers});
     const url = new URL(request.url);
+    if (url.pathname === "/video/generate" && request.method === "POST") {
+      try {
+        if (!env.GEMINI_API_KEY) return Response.json({error:"Google video generation is not configured. Add GEMINI_API_KEY as a Cloudflare Worker secret."},{status:503,headers});
+        const body=await request.json();
+        const prompt=String(body.prompt||"").slice(0,12000);
+        const duration=String(body.duration||"8s");
+        const aspect=body.aspect_ratio==="9:16"?"9:16":"16:9";
+        if(!prompt.trim()) return Response.json({error:"Video prompt जरूरी है।"},{status:400,headers});
+        if(!["4s","6s","8s","10s","12s","15s"].includes(duration)) return Response.json({error:"Duration 4s से 15s के बीच चुनें।"},{status:400,headers});
+        const response=await fetch("https://generativelanguage.googleapis.com/v1beta/interactions",{method:"POST",headers:{"x-goog-api-key":env.GEMINI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"gemini-omni-1.2-flash",input:[{type:"text",text:prompt}],response_format:{type:"video",duration,resolution:"720p",aspect_ratio:aspect}})});
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok) return Response.json({error:data.error?.message||"Google video generation request failed."},{status:response.status,headers});
+        let video=null;
+        for(const step of (data.steps||[])) if(step.type==="model_output") for(const item of (step.content||[])) if(item.type==="video"&&item.data) video=item;
+        if(!video) return Response.json({error:"Google ने अभी MP4 output नहीं लौटाया। Response: "+JSON.stringify(data).slice(0,1200)},{status:502,headers});
+        return Response.json({mime_type:video.mime_type||"video/mp4",data:video.data,model:"gemini-omni-1.2-flash"},{headers});
+      } catch(error) { return Response.json({error:"Video generation failed: "+String(error.message||error)},{status:500,headers}); }
+    }
     if (url.pathname === "/voice/clone" && request.method === "POST") {
       try {
         if (!env.ELEVENLABS_API_KEY) return Response.json({error:"Voice cloning is not configured yet. Add ELEVENLABS_API_KEY as a Cloudflare Worker secret."},{status:503,headers});
